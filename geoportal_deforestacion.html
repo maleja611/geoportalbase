@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Geoportal · Deforestación y Frontera Agrícola</title>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+:root{
+  --forest-deep:#0B3D2E;
+  --paper:#F5F1E6;
+  --burn:#E85D2C;
+  --burn-dark:#7A2E2A;
+  --burn-light:#F2A65A;
+  --gold:#C7A24C;
+  --gold-dark:#8C6B1F;
+  --gold-light:#E4D19A;
+  --sage:#3E7C59;
+  --ink:#1A1F1A;
+  --line:rgba(26,31,26,0.14);
+  --shadow: 0 10px 30px rgba(11,61,46,0.25);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;height:100%;font-family:'Inter',sans-serif;color:var(--ink);}
+#map{position:absolute;inset:0;z-index:1;background:#0B3D2E;}
+
+/* ---------- HERO BAR ---------- */
+.hero-bar{
+  position:absolute; top:0; left:0; right:0; z-index:500;
+  display:flex; align-items:center; justify-content:space-between;
+  padding:14px 22px;
+  background:linear-gradient(180deg, rgba(11,61,46,0.92) 0%, rgba(11,61,46,0.0) 100%);
+  pointer-events:none;
+}
+.hero-bar .brand{pointer-events:auto;}
+.hero-bar h1{
+  font-family:'Fraunces',serif; font-weight:700; font-size:20px; line-height:1.15;
+  color:var(--paper); margin:0; letter-spacing:.2px;
+}
+.hero-bar p{
+  margin:4px 0 0; font-size:12px; color:rgba(245,241,230,0.85); max-width:520px;
+  font-weight:500;
+}
+.eyebrow{
+  display:inline-block; font-family:'IBM Plex Mono',monospace; font-size:10px;
+  letter-spacing:1.5px; text-transform:uppercase; color:var(--gold-light);
+  border:1px solid rgba(199,162,76,0.5); padding:2px 8px; border-radius:20px; margin-bottom:6px;
+}
+
+/* ---------- SIDE PANELS (storymap cards) ---------- */
+.panel{
+  position:absolute; top:88px; z-index:500;
+  width:320px; max-height:calc(100% - 110px);
+  background:var(--paper);
+  border-radius:14px;
+  box-shadow:var(--shadow);
+  border-left:5px solid var(--forest-deep);
+  overflow:hidden;
+  display:flex; flex-direction:column;
+  transition:transform .35s ease, opacity .35s ease;
+}
+.panel-left{left:18px;}
+.panel-right{right:18px; border-left:none; border-right:5px solid var(--burn);}
+.panel-header{
+  padding:16px 18px 10px; border-bottom:1px solid var(--line);
+  display:flex; align-items:center; justify-content:space-between;
+}
+.panel-header h2{
+  font-family:'Fraunces',serif; font-size:16px; margin:0; font-weight:600;
+}
+.panel-body{padding:14px 18px 18px; overflow-y:auto;}
+.panel-toggle{
+  border:none; background:transparent; cursor:pointer; font-size:16px; color:var(--forest-deep);
+  line-height:1; padding:4px;
+}
+
+.section-label{
+  font-family:'IBM Plex Mono',monospace; font-size:10px; letter-spacing:1.2px;
+  text-transform:uppercase; color:var(--sage); margin:16px 0 8px; font-weight:500;
+}
+.section-label:first-child{margin-top:0;}
+
+/* layer toggle rows */
+.layer-row{
+  display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:8px;
+  background:rgba(255,255,255,0.55); margin-bottom:6px; cursor:pointer;
+  border:1px solid transparent; transition:.2s;
+}
+.layer-row:hover{border-color:var(--line);}
+.swatch{width:14px;height:14px;border-radius:3px;flex-shrink:0;}
+.layer-row .txt{font-size:13px; font-weight:600; flex:1;}
+.layer-row .txt small{display:block; font-weight:400; font-size:10.5px; color:#556; margin-top:1px;}
+.switch{position:relative; width:34px; height:18px; flex-shrink:0;}
+.switch input{opacity:0;width:0;height:0;}
+.slider{position:absolute;cursor:pointer;inset:0;background:#c9c3af;border-radius:20px;transition:.2s;}
+.slider:before{content:"";position:absolute;height:14px;width:14px;left:2px;top:2px;background:white;border-radius:50%;transition:.2s;}
+input:checked + .slider{background:var(--forest-deep);}
+input:checked + .slider:before{transform:translateX(16px);}
+
+/* legend */
+.legend-item{display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:5px;}
+.legend-bar{
+  height:10px; border-radius:6px; width:100%; margin:6px 0 2px;
+}
+.grad-defo{background:linear-gradient(90deg, #F2A65A 0%, #E85D2C 55%, #7A2E2A 100%);}
+.grad-agro{background:linear-gradient(90deg, #E4D19A 0%, #C7A24C 55%, #8C6B1F 100%);}
+.legend-scale{display:flex; justify-content:space-between; font-size:9.5px; color:#667; font-family:'IBM Plex Mono',monospace;}
+
+/* basemap selector */
+.basemap-row{display:flex; gap:8px; margin-top:6px;}
+.basemap-btn{
+  flex:1; text-align:center; font-size:10.5px; font-weight:600; padding:8px 4px;
+  border-radius:8px; border:1.5px solid var(--line); background:white; cursor:pointer; color:var(--ink);
+  transition:.2s;
+}
+.basemap-btn.active{background:var(--forest-deep); color:var(--paper); border-color:var(--forest-deep);}
+
+/* select / zoom to region */
+select#zoomSelect{
+  width:100%; padding:8px 10px; border-radius:8px; border:1.5px solid var(--line);
+  font-family:'Inter',sans-serif; font-size:12.5px; background:white; color:var(--ink);
+}
+
+.note{
+  font-size:11px; color:#556; line-height:1.5; background:rgba(62,124,89,0.08);
+  border-radius:8px; padding:10px 12px; margin-top:14px;
+}
+.note strong{color:var(--forest-deep);}
+
+/* right panel stats */
+.stat-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px;}
+.stat-card{
+  background:white; border-radius:10px; padding:10px 12px; border:1px solid var(--line);
+}
+.stat-card .num{font-family:'Fraunces',serif; font-size:20px; font-weight:700;}
+.stat-card.defo .num{color:var(--burn-dark);}
+.stat-card.agro .num{color:var(--gold-dark);}
+.stat-card .lab{font-size:10px; text-transform:uppercase; letter-spacing:.5px; color:#667; margin-top:2px;}
+
+canvas#trendChart{width:100% !important; max-height:170px;}
+
+.feature-card{background:white;border-radius:10px;border:1px solid var(--line);padding:14px;}
+.feature-card h3{font-family:'Fraunces',serif;margin:0 0 4px;font-size:16px;}
+.feature-card .badge{
+  display:inline-block; font-size:10px; font-weight:700; padding:3px 9px; border-radius:20px;
+  color:white; margin-bottom:8px; letter-spacing:.3px;
+}
+.feature-card .row{display:flex; justify-content:space-between; font-size:12.5px; padding:5px 0; border-top:1px dashed var(--line);}
+.feature-card .row span:first-child{color:#667;}
+.feature-card .row span:last-child{font-weight:600; text-align:right;}
+.back-btn{
+  margin-top:12px; width:100%; padding:8px; border-radius:8px; border:1.5px solid var(--forest-deep);
+  background:transparent; color:var(--forest-deep); font-weight:600; font-size:12px; cursor:pointer;
+}
+.back-btn:hover{background:var(--forest-deep); color:white;}
+
+/* collapsed state on mobile */
+.panel.collapsed{transform:translateY(-140%); opacity:0;}
+.mobile-toggles{
+  position:absolute; bottom:16px; left:50%; transform:translateX(-50%); z-index:600;
+  display:none; gap:10px;
+}
+.mobile-toggles button{
+  background:var(--forest-deep); color:var(--paper); border:none; border-radius:24px;
+  padding:10px 16px; font-size:12px; font-weight:600; box-shadow:var(--shadow); cursor:pointer;
+}
+
+/* leaflet overrides */
+.leaflet-popup-content-wrapper{
+  border-radius:12px; background:var(--paper); box-shadow:var(--shadow); padding:2px;
+}
+.leaflet-popup-tip{background:var(--paper);}
+.leaflet-popup-content{margin:12px 14px; font-family:'Inter',sans-serif;}
+.leaflet-tooltip.custom-tip{
+  background:var(--ink); color:var(--paper); border:none; font-family:'IBM Plex Mono',monospace;
+  font-size:11px; padding:5px 9px; border-radius:6px;
+}
+.leaflet-tooltip.custom-tip::before{border-top-color:var(--ink);}
+
+/* pulse marker */
+.pulse-wrap{position:relative; width:22px; height:22px;}
+.pulse-dot{
+  position:absolute; top:6px; left:6px; width:10px; height:10px; border-radius:50%;
+  background:var(--burn); border:2px solid #fff; box-shadow:0 0 6px rgba(0,0,0,0.4); z-index:2;
+}
+.pulse-ring{
+  position:absolute; top:0; left:0; width:22px; height:22px; border-radius:50%;
+  background:rgba(232,93,44,0.55); animation:pulse 1.8s ease-out infinite;
+}
+@keyframes pulse{
+  0%{transform:scale(0.3); opacity:0.9;}
+  100%{transform:scale(2.2); opacity:0;}
+}
+
+@media (max-width:820px){
+  .panel{width:86vw; max-height:52vh;}
+  .panel-left{left:7vw; top:80px;}
+  .panel-right{right:7vw; top:auto; bottom:70px;}
+  .mobile-toggles{display:flex;}
+  .hero-bar h1{font-size:16px;}
+  .hero-bar p{display:none;}
+}
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="hero-bar">
+  <div class="brand">
+    <span class="eyebrow">Monitoreo territorial</span>
+    <h1>Deforestación &amp; Expansión de la Frontera Agrícola</h1>
+    <p>Recolección de datos geoespaciales para el seguimiento de la pérdida de bosque y el avance del uso agropecuario en el territorio.</p>
+  </div>
+</div>
+
+<!-- PANEL IZQUIERDO -->
+<aside class="panel panel-left" id="panelLeft">
+  <div class="panel-header">
+    <h2>Capas &amp; simbología</h2>
+    <button class="panel-toggle" onclick="togglePanel('panelLeft')">✕</button>
+  </div>
+  <div class="panel-body">
+
+    <div class="section-label">Capas temáticas</div>
+    <div class="layer-row" onclick="toggleFromRow(event,'defo')">
+      <span class="swatch" style="background:var(--burn);"></span>
+      <span class="txt">Deforestación<small>Polígonos de pérdida de bosque</small></span>
+      <label class="switch"><input type="checkbox" id="chk-defo" checked onclick="event.stopPropagation()"><span class="slider"></span></label>
+    </div>
+    <div class="layer-row" onclick="toggleFromRow(event,'agro')">
+      <span class="swatch" style="background:var(--gold);"></span>
+      <span class="txt">Frontera agrícola<small>Zonas de expansión agropecuaria</small></span>
+      <label class="switch"><input type="checkbox" id="chk-agro" checked onclick="event.stopPropagation()"><span class="slider"></span></label>
+    </div>
+    <div class="layer-row" onclick="toggleFromRow(event,'alert')">
+      <span class="swatch" style="background:var(--burn-dark);"></span>
+      <span class="txt">Focos de alerta<small>Puntos críticos de alto impacto</small></span>
+      <label class="switch"><input type="checkbox" id="chk-alert" checked onclick="event.stopPropagation()"><span class="slider"></span></label>
+    </div>
+
+    <div class="section-label">Leyenda · Deforestación (ha perdidas)</div>
+    <div class="legend-bar grad-defo"></div>
+    <div class="legend-scale"><span>Baja</span><span>Media</span><span>Alta</span></div>
+
+    <div class="section-label">Leyenda · Frontera agrícola (tasa de crecimiento)</div>
+    <div class="legend-bar grad-agro"></div>
+    <div class="legend-scale"><span>&lt;10%</span><span>10–17%</span><span>≥18%</span></div>
+
+    <div class="section-label">Ir a una zona</div>
+    <select id="zoomSelect" onchange="zoomToFeature(this.value)">
+      <option value="">Seleccionar zona…</option>
+    </select>
+
+    <div class="section-label">Base cartográfica</div>
+    <div class="basemap-row">
+      <button class="basemap-btn active" id="btn-sat" onclick="setBasemap('sat')">Satelital</button>
+      <button class="basemap-btn" id="btn-osm" onclick="setBasemap('osm')">OSM</button>
+      <button class="basemap-btn" id="btn-sobria" onclick="setBasemap('sobria')">Sobria</button>
+    </div>
+
+    <div class="note">
+      <strong>Nota:</strong> los datos mostrados son ilustrativos y sirven como plantilla de recolección. Reemplaza los objetos GeoJSON del script por tus registros reales de campo o sensores remotos.
+    </div>
+  </div>
+</aside>
+
+<!-- PANEL DERECHO -->
+<aside class="panel panel-right" id="panelRight">
+  <div class="panel-header">
+    <h2 id="rightTitle">Panorama general</h2>
+    <button class="panel-toggle" onclick="togglePanel('panelRight')">✕</button>
+  </div>
+  <div class="panel-body" id="rightBody">
+    <div class="stat-grid">
+      <div class="stat-card defo"><div class="num" id="totalDefo">0</div><div class="lab">ha deforestadas</div></div>
+      <div class="stat-card agro"><div class="num" id="totalAgro">0</div><div class="lab">ha nueva frontera</div></div>
+    </div>
+    <div class="section-label">Hectáreas por departamento</div>
+    <canvas id="trendChart"></canvas>
+    <div class="note">Haz clic en cualquier polígono o punto del mapa para ver el detalle del registro aquí.</div>
+  </div>
+</aside>
+
+<div class="mobile-toggles">
+  <button onclick="togglePanel('panelLeft')">Capas</button>
+  <button onclick="togglePanel('panelRight')">Datos</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+/* =========================================================
+   DATOS ILUSTRATIVOS — reemplazar por registros reales
+   ========================================================= */
+const deforestacion = {
+  type:"FeatureCollection",
+  features:[
+    feat([[-73.9,0.9],[-73.6,0.9],[-73.6,1.2],[-73.9,1.2]], {
+      nombre:"Serranía de Chiribiquete – Sur", departamento:"Caquetá",
+      hectareas_perdidas:12500, severidad:"alta", causa:"Ganadería extensiva y minería ilegal", periodo:"2023–2025"}),
+    feat([[-72.9,2.2],[-72.6,2.2],[-72.6,2.5],[-72.9,2.5]], {
+      nombre:"Cuenca del río Guayabero", departamento:"Guaviare",
+      hectareas_perdidas:9800, severidad:"alta", causa:"Acaparamiento de tierras", periodo:"2023–2025"}),
+    feat([[-76.3,0.3],[-76.0,0.3],[-76.0,0.6],[-76.3,0.6]], {
+      nombre:"Bajo Putumayo", departamento:"Putumayo",
+      hectareas_perdidas:5200, severidad:"media", causa:"Cultivos de uso ilícito", periodo:"2023–2025"}),
+    feat([[-74.3,1.6],[-74.0,1.6],[-74.0,1.9],[-74.3,1.9]], {
+      nombre:"Sabanas del Yarí", departamento:"Caquetá / Meta",
+      hectareas_perdidas:15400, severidad:"alta", causa:"Expansión ganadera", periodo:"2023–2025"}),
+    feat([[-70.5,1.0],[-70.2,1.0],[-70.2,1.3],[-70.5,1.3]], {
+      nombre:"Vaupés Norte", departamento:"Vaupés",
+      hectareas_perdidas:1800, severidad:"baja", causa:"Extracción selectiva de madera", periodo:"2023–2025"}),
+    feat([[-77.3,1.2],[-77.0,1.2],[-77.0,1.5],[-77.3,1.5]], {
+      nombre:"Piedemonte de Nariño", departamento:"Nariño",
+      hectareas_perdidas:3400, severidad:"media", causa:"Ampliación vial", periodo:"2023–2025"})
+  ]
+};
+
+const fronteraAgricola = {
+  type:"FeatureCollection",
+  features:[
+    feat([[-73.6,3.2],[-73.3,3.2],[-73.3,3.5],[-73.6,3.5]], {
+      nombre:"Frontera arrocera del Ariari", departamento:"Meta",
+      hectareas_nuevas:8700, tipo:"Arroz y palma", tasa:14, periodo:"2023–2025"}),
+    feat([[-72.5,2.0],[-72.2,2.0],[-72.2,2.3],[-72.5,2.3]], {
+      nombre:"Corredor ganadero del Guaviare", departamento:"Guaviare",
+      hectareas_nuevas:11200, tipo:"Pastos y ganadería", tasa:18, periodo:"2023–2025"}),
+    feat([[-75.5,1.1],[-75.2,1.1],[-75.2,1.4],[-75.5,1.4]], {
+      nombre:"Palma de aceite del Caquetá", departamento:"Caquetá",
+      hectareas_nuevas:6300, tipo:"Palma de aceite", tasa:11, periodo:"2023–2025"}),
+    feat([[-76.6,0.6],[-76.3,0.6],[-76.3,0.9],[-76.6,0.9]], {
+      nombre:"Cultivos mixtos del Putumayo", departamento:"Putumayo",
+      hectareas_nuevas:4100, tipo:"Cultivos mixtos", tasa:9, periodo:"2023–2025"}),
+    feat([[-74.6,1.9],[-74.3,1.9],[-74.3,2.2],[-74.6,2.2]], {
+      nombre:"Sabana ganadera del Yarí", departamento:"Caquetá",
+      hectareas_nuevas:9900, tipo:"Ganadería extensiva", tasa:16, periodo:"2023–2025"}),
+    feat([[-70.8,4.5],[-70.4,4.5],[-70.4,4.9],[-70.8,4.9]], {
+      nombre:"Frontera agrícola del Vichada", departamento:"Vichada",
+      hectareas_nuevas:13500, tipo:"Monocultivos comerciales", tasa:21, periodo:"2023–2025"})
+  ]
+};
+
+const focosAlerta = [
+  {nombre:"Alerta – Sabanas del Yarí", lat:1.75, lng:-74.15, nivel:"crítico", fecha:"12 jun 2025", detectado_por:"Satélite (radar)"},
+  {nombre:"Alerta – Chiribiquete Sur", lat:1.05, lng:-73.75, nivel:"crítico", fecha:"03 may 2025", detectado_por:"Sobrevuelo"},
+  {nombre:"Alerta – Guayabero", lat:2.35, lng:-72.75, nivel:"alto", fecha:"21 abr 2025", detectado_por:"Satélite (óptico)"},
+  {nombre:"Alerta – Vichada", lat:4.7, lng:-70.6, nivel:"alto", fecha:"08 feb 2025", detectado_por:"Reporte comunitario"},
+  {nombre:"Alerta – Putumayo bajo", lat:0.45, lng:-76.15, nivel:"moderado", fecha:"30 ene 2025", detectado_por:"Satélite (óptico)"}
+];
+
+function feat(ring, props){
+  return {type:"Feature", properties:props, geometry:{type:"Polygon", coordinates:[ring]}};
+}
+
+/* =========================================================
+   MAPA BASE
+   ========================================================= */
+const map = L.map('map', {zoomControl:false, minZoom:3}).setView([1.8,-74.0], 6.4);
+L.control.zoom({position:'bottomright'}).addTo(map);
+
+const baseSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  attribution:'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics', maxZoom:18
+});
+const baseOSM = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution:'© OpenStreetMap contributors', maxZoom:19
+});
+const baseSobria = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution:'© OpenStreetMap contributors © CARTO', maxZoom:19, subdomains:'abcd'
+});
+baseSat.addTo(map);
+
+function setBasemap(which){
+  [baseSat,baseOSM,baseSobria].forEach(l=>map.removeLayer(l));
+  ['sat','osm','sobria'].forEach(id=>document.getElementById('btn-'+id).classList.remove('active'));
+  if(which==='sat'){baseSat.addTo(map); document.getElementById('btn-sat').classList.add('active');}
+  if(which==='osm'){baseOSM.addTo(map); document.getElementById('btn-osm').classList.add('active');}
+  if(which==='sobria'){baseSobria.addTo(map); document.getElementById('btn-sobria').classList.add('active');}
+}
+
+/* =========================================================
+   ESTILOS DE SIMBOLOGÍA DE ALTO IMPACTO
+   ========================================================= */
+function colorDefo(sev){
+  return sev==='alta' ? '#7A2E2A' : sev==='media' ? '#E85D2C' : '#F2A65A';
+}
+function colorAgro(tasa){
+  return tasa>=18 ? '#8C6B1F' : tasa>=10 ? '#C7A24C' : '#E4D19A';
+}
+function styleDefo(f){
+  return {color:'#4a1a17', weight:1.3, fillColor:colorDefo(f.properties.severidad), fillOpacity:0.62};
+}
+function styleAgro(f){
+  return {color:'#5c4813', weight:1.3, fillColor:colorAgro(f.properties.tasa), fillOpacity:0.62};
+}
+function highlight(e){ e.target.setStyle({weight:3, fillOpacity:0.85}); e.target.bringToFront(); }
+function resetDefo(e){ defoLayer.resetStyle(e.target); }
+function resetAgro(e){ agroLayer.resetStyle(e.target); }
+
+const zoomOptions = [];
+
+const defoLayer = L.geoJSON(deforestacion, {
+  style: styleDefo,
+  onEachFeature:(f,layer)=>{
+    const p = f.properties;
+    layer.bindTooltip(`${p.nombre} · ${p.hectareas_perdidas.toLocaleString('es-CO')} ha`, {className:'custom-tip', sticky:true, direction:'top'});
+    layer.bindPopup(popupDefo(p));
+    layer.on({mouseover:highlight, mouseout:resetDefo, click:()=>showDetailDefo(p)});
+    zoomOptions.push({label:`🔥 ${p.nombre}`, layer});
+  }
+}).addTo(map);
+
+const agroLayer = L.geoJSON(fronteraAgricola, {
+  style: styleAgro,
+  onEachFeature:(f,layer)=>{
+    const p = f.properties;
+    layer.bindTooltip(`${p.nombre} · +${p.hectareas_nuevas.toLocaleString('es-CO')} ha`, {className:'custom-tip', sticky:true, direction:'top'});
+    layer.bindPopup(popupAgro(p));
+    layer.on({mouseover:highlight, mouseout:resetAgro, click:()=>showDetailAgro(p)});
+    zoomOptions.push({label:`🌾 ${p.nombre}`, layer});
+  }
+}).addTo(map);
+
+const alertLayer = L.layerGroup(
+  focosAlerta.map(a=>{
+    const icon = L.divIcon({
+      className:'', html:'<div class="pulse-wrap"><div class="pulse-ring"></div><div class="pulse-dot"></div></div>',
+      iconSize:[22,22], iconAnchor:[11,11]
+    });
+    const m = L.marker([a.lat,a.lng], {icon});
+    m.bindTooltip(a.nombre, {className:'custom-tip', direction:'top', offset:[0,-8]});
+    m.bindPopup(popupAlerta(a));
+    m.on('click', ()=>showDetailAlerta(a));
+    return m;
+  })
+).addTo(map);
+
+/* poblar selector de zonas */
+const sel = document.getElementById('zoomSelect');
+zoomOptions.forEach((o,i)=>{
+  const opt = document.createElement('option'); opt.value = i; opt.textContent = o.label;
+  sel.appendChild(opt);
+});
+function zoomToFeature(idx){
+  if(idx==='') return;
+  const l = zoomOptions[idx].layer;
+  map.fitBounds(l.getBounds(), {maxZoom:9, padding:[60,60]});
+  l.openPopup();
+}
+
+/* =========================================================
+   POPUPS
+   ========================================================= */
+function popupDefo(p){
+  return `<div class="feature-card">
+    <span class="badge" style="background:${colorDefo(p.severidad)}">Severidad ${p.severidad}</span>
+    <h3>${p.nombre}</h3>
+    <div class="row"><span>Departamento</span><span>${p.departamento}</span></div>
+    <div class="row"><span>Ha perdidas</span><span>${p.hectareas_perdidas.toLocaleString('es-CO')}</span></div>
+    <div class="row"><span>Causa principal</span><span>${p.causa}</span></div>
+    <div class="row"><span>Periodo</span><span>${p.periodo}</span></div>
+  </div>`;
+}
+function popupAgro(p){
+  return `<div class="feature-card">
+    <span class="badge" style="background:${colorAgro(p.tasa)}">Crecimiento ${p.tasa}%</span>
+    <h3>${p.nombre}</h3>
+    <div class="row"><span>Departamento</span><span>${p.departamento}</span></div>
+    <div class="row"><span>Ha nuevas</span><span>${p.hectareas_nuevas.toLocaleString('es-CO')}</span></div>
+    <div class="row"><span>Tipo de uso</span><span>${p.tipo}</span></div>
+    <div class="row"><span>Periodo</span><span>${p.periodo}</span></div>
+  </div>`;
+}
+function popupAlerta(a){
+  return `<div class="feature-card">
+    <span class="badge" style="background:#7A2E2A">Nivel ${a.nivel}</span>
+    <h3>${a.nombre}</h3>
+    <div class="row"><span>Fecha detección</span><span>${a.fecha}</span></div>
+    <div class="row"><span>Detectado por</span><span>${a.detectado_por}</span></div>
+  </div>`;
+}
+
+/* =========================================================
+   PANEL DERECHO — panorama y detalle
+   ========================================================= */
+function fmt(n){ return n.toLocaleString('es-CO'); }
+
+function computeTotals(){
+  const totalD = deforestacion.features.reduce((s,f)=>s+f.properties.hectareas_perdidas,0);
+  const totalA = fronteraAgricola.features.reduce((s,f)=>s+f.properties.hectareas_nuevas,0);
+  document.getElementById('totalDefo').textContent = fmt(totalD);
+  document.getElementById('totalAgro').textContent = '+'+fmt(totalA);
+}
+computeTotals();
+
+const deptSet = [...new Set([...deforestacion.features.map(f=>f.properties.departamento), ...fronteraAgricola.features.map(f=>f.properties.departamento)])];
+function sumBy(coll,key,dept){
+  return coll.features.filter(f=>f.properties.departamento===dept).reduce((s,f)=>s+f.properties[key],0);
+}
+const chartCtx = document.getElementById('trendChart').getContext('2d');
+const chart = new Chart(chartCtx, {
+  type:'bar',
+  data:{
+    labels: deptSet,
+    datasets:[
+      {label:'Deforestación (ha)', data: deptSet.map(d=>sumBy(deforestacion,'hectareas_perdidas',d)), backgroundColor:'#E85D2C', borderRadius:4},
+      {label:'Frontera agrícola (ha)', data: deptSet.map(d=>sumBy(fronteraAgricola,'hectareas_nuevas',d)), backgroundColor:'#C7A24C', borderRadius:4}
+    ]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom', labels:{font:{size:9.5, family:'Inter'}, boxWidth:10}}},
+    scales:{
+      x:{ticks:{font:{size:8.5}}},
+      y:{ticks:{font:{size:8.5}}, grid:{color:'rgba(0,0,0,0.06)'}}
+    }
+  }
+});
+document.getElementById('trendChart').style.height = '170px';
+
+function baseRightPanel(){
+  document.getElementById('rightTitle').textContent = 'Panorama general';
+  document.getElementById('rightBody').innerHTML = `
+    <div class="stat-grid">
+      <div class="stat-card defo"><div class="num" id="totalDefo">0</div><div class="lab">ha deforestadas</div></div>
+      <div class="stat-card agro"><div class="num" id="totalAgro">0</div><div class="lab">ha nueva frontera</div></div>
+    </div>
+    <div class="section-label">Hectáreas por departamento</div>
+    <canvas id="trendChart"></canvas>
+    <div class="note">Haz clic en cualquier polígono o punto del mapa para ver el detalle del registro aquí.</div>`;
+  computeTotals();
+  const ctx2 = document.getElementById('trendChart').getContext('2d');
+  new Chart(ctx2, chart.config);
+  document.getElementById('trendChart').style.height = '170px';
+}
+
+function showDetailDefo(p){
+  document.getElementById('rightTitle').textContent = 'Detalle del registro';
+  document.getElementById('rightBody').innerHTML = `
+    <div class="feature-card">
+      <span class="badge" style="background:${colorDefo(p.severidad)}">Deforestación · ${p.severidad}</span>
+      <h3>${p.nombre}</h3>
+      <div class="row"><span>Departamento</span><span>${p.departamento}</span></div>
+      <div class="row"><span>Ha perdidas</span><span>${fmt(p.hectareas_perdidas)}</span></div>
+      <div class="row"><span>Causa principal</span><span>${p.causa}</span></div>
+      <div class="row"><span>Periodo</span><span>${p.periodo}</span></div>
+    </div>
+    <button class="back-btn" onclick="baseRightPanel()">← Volver al panorama</button>`;
+}
+function showDetailAgro(p){
+  document.getElementById('rightTitle').textContent = 'Detalle del registro';
+  document.getElementById('rightBody').innerHTML = `
+    <div class="feature-card">
+      <span class="badge" style="background:${colorAgro(p.tasa)}">Frontera agrícola · ${p.tasa}%</span>
+      <h3>${p.nombre}</h3>
+      <div class="row"><span>Departamento</span><span>${p.departamento}</span></div>
+      <div class="row"><span>Ha nuevas</span><span>${fmt(p.hectareas_nuevas)}</span></div>
+      <div class="row"><span>Tipo de uso</span><span>${p.tipo}</span></div>
+      <div class="row"><span>Periodo</span><span>${p.periodo}</span></div>
+    </div>
+    <button class="back-btn" onclick="baseRightPanel()">← Volver al panorama</button>`;
+}
+function showDetailAlerta(a){
+  document.getElementById('rightTitle').textContent = 'Foco de alerta';
+  document.getElementById('rightBody').innerHTML = `
+    <div class="feature-card">
+      <span class="badge" style="background:#7A2E2A">Nivel ${a.nivel}</span>
+      <h3>${a.nombre}</h3>
+      <div class="row"><span>Fecha detección</span><span>${a.fecha}</span></div>
+      <div class="row"><span>Detectado por</span><span>${a.detectado_por}</span></div>
+    </div>
+    <button class="back-btn" onclick="baseRightPanel()">← Volver al panorama</button>`;
+}
+
+/* =========================================================
+   TOGGLES DE CAPAS Y PANELES
+   ========================================================= */
+function toggleFromRow(e,id){
+  if(e.target.tagName==='INPUT') return;
+  const chk = document.getElementById('chk-'+id);
+  chk.checked = !chk.checked;
+  applyLayerToggle(id, chk.checked);
+}
+document.getElementById('chk-defo').addEventListener('change', e=>applyLayerToggle('defo', e.target.checked));
+document.getElementById('chk-agro').addEventListener('change', e=>applyLayerToggle('agro', e.target.checked));
+document.getElementById('chk-alert').addEventListener('change', e=>applyLayerToggle('alert', e.target.checked));
+
+function applyLayerToggle(id, on){
+  const layer = id==='defo' ? defoLayer : id==='agro' ? agroLayer : alertLayer;
+  if(on){ map.addLayer(layer); } else { map.removeLayer(layer); }
+}
+
+function togglePanel(id){
+  document.getElementById(id).classList.toggle('collapsed');
+}
+</script>
+</body>
+</html>
